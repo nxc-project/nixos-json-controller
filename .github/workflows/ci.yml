@@ -101,7 +101,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 24.24.0
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
 
@@ -275,7 +275,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 24.24.0
 
       - name: Test Issue Type inference
         run: node --test .github/scripts/sync-issue-type.test.js
@@ -293,7 +293,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: 24.24.0
 
       - name: Test PBI parent number parsing and issue type guards
         run: node --test .github/scripts/link-pbi-sub-issue.test.js
