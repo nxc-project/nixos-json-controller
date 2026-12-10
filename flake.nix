@@ -27,7 +27,7 @@
         nativeBuildInputs = with pkgs; [
           cargo
           curl
-          nodejs
+          nodejs_24
           pkg-config
           pnpm
           rustc
@@ -80,7 +80,7 @@
 
           nativeBuildInputs = with pkgs; [
             cargo-tauri.hook
-            nodejs
+            nodejs_24
             pkg-config
             finalAttrs.pnpm
             pnpmConfigHook
