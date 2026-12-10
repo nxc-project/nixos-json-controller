@@ -23,7 +23,7 @@ pkgs.mkShell {
     clippy
 
     # Node.js / frontend
-    nodejs
+    nodejs_24
     pnpm
 
     # Tauri / Rust build dependencies
