@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import appLogo from "../../src-tauri/icons/nxc-app.svg";
 import {
@@ -41,7 +41,10 @@ import {
   writeCachedRecommendations,
   type RecommendationData,
 } from "@/catalog/recommendation-data";
-import { getRecommendedCatalogApps } from "@/catalog/recommendations";
+import {
+  getRecommendedCatalogApps,
+  recommendationLookupIds,
+} from "@/catalog/recommendations";
 import {
   buildRecommendationFallbackApps,
   formatUnresolvedRecommendationMessage,
@@ -408,9 +411,9 @@ function Discover() {
   useEffect(() => {
     recommendationDataRef.current = recommendationData;
   }, [recommendationData]);
-  const [recommendedCatalogApps, setRecommendedCatalogApps] = useState<App[]>(
-    [],
-  );
+  const [recommendedCatalogApps, setRecommendedCatalogApps] = useState<
+    App[] | null
+  >(null);
   const [recommendationStatus, setRecommendationStatus] =
     useState<RecommendationStatus>("loading");
   const [recommendationMessage, setRecommendationMessage] = useState<
@@ -423,7 +426,19 @@ function Discover() {
     recommendationData?.recommendations
       .map((recommendation) => recommendation.id)
       .join("\n") ?? "";
-  const appById = new Map(recommendedCatalogApps.map((app) => [app.id, app]));
+  // Show bundled cards while the first index is being built. Keep them out
+  // of the package-state lookup queue until catalog resolution completes.
+  const visibleCatalogApps = useMemo(
+    () =>
+      recommendedCatalogApps ??
+      buildRecommendationFallbackApps(
+        recommendationIds.split("\n").filter(Boolean),
+      ),
+    [recommendedCatalogApps, recommendationIds],
+  );
+  const recommendationStatesLoading =
+    recommendedCatalogApps === null || loading;
+  const appById = new Map(visibleCatalogApps.map((app) => [app.id, app]));
   const recommendedApps = (recommendationData?.recommendations ?? []).flatMap(
     (recommendation) => {
       const app = appById.get(recommendation.id);
@@ -583,14 +598,15 @@ function Discover() {
   }, [recommendationReloadKey]);
 
   useEffect(() => {
-    // Do not start potentially expensive catalog lookups while Discover is hidden.
-    // Changing this dependency to true on return restarts the effect with current IDs.
-    if (!isDiscoverActive) return;
-
-    const ids = recommendationIds.split("\n").filter(Boolean);
+    const ids = recommendationLookupIds(
+      recommendationIds,
+      isDiscoverActive,
+      catalogPreparing,
+    );
+    if (!ids) return;
     if (ids.length === 0) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- clear derived results when recommendation data is unavailable
-      setRecommendedCatalogApps([]);
+      setRecommendedCatalogApps(null);
       return;
     }
 
@@ -674,10 +690,15 @@ function Discover() {
     return () => {
       cancelled = true;
     };
-  }, [isDiscoverActive, recommendationIds, recommendationReloadKey]);
+  }, [
+    catalogPreparing,
+    isDiscoverActive,
+    recommendationIds,
+    recommendationReloadKey,
+  ]);
 
   useEffect(() => {
-    if (!isDiscoverActive || recommendedCatalogApps.length === 0) return;
+    if (!isDiscoverActive || !recommendedCatalogApps?.length) return;
 
     // Defer recommendation status lookups while Discover is hidden and refresh
     // only missing state when the retained page becomes visible again.
@@ -721,7 +742,7 @@ function Discover() {
     <div className="min-h-[calc(100vh-2.5rem)] bg-background text-foreground">
       <div className="flex min-h-[calc(100vh-2.5rem)]">
         <aside className="hidden w-64 shrink-0 bg-sidebar lg:block">
-          <div className="sticky top-10 flex h-[calc(100vh-2.5rem)] flex-col p-6">
+          <div className="sticky top-10 flex h-[calc(100vh-2.5rem)] flex-col bg-sidebar p-6">
             <div className="flex items-center gap-3">
               <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white p-1 shadow-sm">
                 <img
@@ -857,7 +878,7 @@ function Discover() {
                           states[featuredRecommendation.id]?.active === false
                         }
                         statusLoading={
-                          loading &&
+                          recommendationStatesLoading &&
                           states[featuredRecommendation.id] === undefined
                         }
                       />
@@ -935,7 +956,8 @@ function Discover() {
                                         states[app.id]?.active === false
                                       }
                                       statusLoading={
-                                        loading && states[app.id] === undefined
+                                        recommendationStatesLoading &&
+                                        states[app.id] === undefined
                                       }
                                     />
                                   </div>
