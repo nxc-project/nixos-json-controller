@@ -3,6 +3,17 @@ import type { App } from "./apps";
 
 const IDS_PER_REQUEST = 40;
 
+// A failed preparation also clears catalogPreparing: allow the backend's
+// direct search and the bundled metadata fallback in that case.
+export function recommendationLookupIds(
+  ids: string,
+  isDiscoverActive: boolean,
+  catalogPreparing: boolean,
+): string[] | null {
+  if (!isDiscoverActive || catalogPreparing) return null;
+  return ids.split("\n").filter(Boolean);
+}
+
 /**
  * Resolve recommendations in bounded batches. Rust intentionally limits each request to 50
  * IDs; batching here lets the catalog grow without dropping every ID after the first batch.

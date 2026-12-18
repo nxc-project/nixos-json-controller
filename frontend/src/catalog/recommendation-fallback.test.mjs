@@ -56,3 +56,17 @@ test("provides fallback metadata for corrected Nixpkgs recommendation IDs", () =
     "Krusader",
   ]);
 });
+
+test("cold start keeps the ranking of supported bundled recommendations", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const data = JSON.parse(
+    await readFile(
+      new URL("../../public/data/recommendations.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const ids = data.recommendations.map(({ id }) => id);
+  const visible = buildRecommendationFallbackApps(ids).map(({ id }) => id);
+  assert.ok(visible.length > 0);
+  assert.deepEqual(visible, ids.filter((id) => visible.includes(id)));
+});
