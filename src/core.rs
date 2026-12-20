@@ -1,6 +1,6 @@
 use crate::{
     command::{Action, Command, Target},
-    executor::{Executor, ExecutorError},
+    executor::{ExecutionOutcome, Executor, ExecutorError},
     nixos::{
         discovery::DiscoveryContext,
         discovery::{
@@ -32,22 +32,52 @@ pub struct NxcCore;
 
 impl NxcCore {
     pub fn resolve(action: Action, target: impl Into<String>) -> Result<ResolvedTarget, String> {
-        let command = Command {
+        Self::resolve_command(Command {
             action,
             target: Target { raw: target.into() },
-        };
+        })
+    }
 
+    fn resolve_command(command: Command) -> Result<ResolvedTarget, String> {
         Validator::validate(&command).map_err(|e| e.to_string())?;
         Resolver::resolve(command.action, command.target)
     }
 
     pub fn plan(action: Action, target: impl Into<String>) -> Result<ExecutionPlan, String> {
-        let resolved = Self::resolve(action.clone(), target)?;
-        Planner::prepare(Planner::create(action, resolved))
+        Planner::prepare(Self::draft(
+            Command {
+                action,
+                target: Target { raw: target.into() },
+            },
+            false,
+        )?)
+    }
+
+    fn draft(command: Command, dry_run: bool) -> Result<ExecutionPlan, String> {
+        let action = command.action.clone();
+        let resolved = Self::resolve_command(command)?;
+        let mut plan = Planner::create(action, resolved);
+        plan.dry_run = dry_run;
+        Ok(plan)
+    }
+
+    /// Prepare without executing. Only planning errors carry the CLI/library prefix.
+    pub fn prepare(command: Command, dry_run: bool) -> Result<ExecutionPlan, String> {
+        Planner::prepare(Self::draft(command, dry_run)?)
+            .map_err(|e| format!("failed to create execution plan: {e}"))
     }
 
     pub fn execute(plan: ExecutionPlan) -> Result<(), ExecutorError> {
-        Executor::execute(plan)
+        Self::execute_with_outcome(plan, None).map(|_| ())
+    }
+
+    /// Credentials belong only to execution. Confirmed GUI removals additionally
+    /// require installed::remove's fresh inventory and file checks.
+    pub fn execute_with_outcome(
+        plan: ExecutionPlan,
+        password: Option<&str>,
+    ) -> Result<ExecutionOutcome, ExecutorError> {
+        Executor::execute_with_password_outcome(plan, password)
     }
 
     pub fn plan_and_execute(action: Action, target: impl Into<String>) -> Result<(), String> {
@@ -238,5 +268,48 @@ fn filter_catalog(catalog: AppStoreCatalog, query: &str) -> AppStoreCatalog {
     AppStoreCatalog {
         packages: catalog.packages.into_iter().filter(&matches).collect(),
         services: catalog.services.into_iter().filter(matches).collect(),
+    }
+}
+
+#[cfg(test)]
+mod operation_tests {
+    use super::*;
+    use crate::command::parser::parse;
+
+    #[test]
+    fn json_preview_preserves_resolution_and_does_not_verify_state() {
+        let command = parse(r#"{"action":"install_package","target":"firefox"}"#).unwrap();
+        let plan = NxcCore::draft(command, true).unwrap();
+        assert_eq!(
+            plan.target.name,
+            NxcCore::resolve(Action::InstallPackage, "firefox")
+                .unwrap()
+                .name
+        );
+        assert!(plan.dry_run);
+        assert!(
+            !NxcCore::execute_with_outcome(plan, None)
+                .unwrap()
+                .state_verified
+        );
+    }
+
+    #[test]
+    fn invalid_inputs_stop_before_discovery_and_never_echo_credentials() {
+        for (target, error) in [
+            ("", "target name is required"),
+            ("bad/path", "unknown target: bad/path"),
+        ] {
+            let command = Command {
+                action: Action::InstallPackage,
+                target: Target { raw: target.into() },
+            };
+            assert_eq!(NxcCore::prepare(command, true).unwrap_err(), error);
+            assert_eq!(
+                crate::install_package_with_password_outcome(target, Some("test-only"))
+                    .unwrap_err(),
+                error
+            );
+        }
     }
 }

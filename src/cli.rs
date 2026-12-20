@@ -3,7 +3,7 @@ use std::env;
 use clap::Parser;
 use nixos_json_controller::{
     command::{Action, Command, Target},
-    executor::Executor,
+    core::NxcCore,
     nixos::{
         config::ConfigState,
         discovery::{
@@ -14,9 +14,7 @@ use nixos_json_controller::{
         status::{explain_package, explain_service},
         system::SystemState,
     },
-    planner::Planner,
     resolver::Resolver,
-    validator::Validator,
 };
 
 #[derive(Debug, Parser)]
@@ -97,17 +95,9 @@ pub fn run() -> Result<(), String> {
         target: Target { raw: target },
     };
 
-    Validator::validate(&command).map_err(|e| e.to_string())?;
-
-    let target = Resolver::resolve(command.action.clone(), command.target)?;
-
-    let mut plan = Planner::create(command.action, target);
-    plan.dry_run = args.dry_run;
-    plan = Planner::prepare(plan).map_err(|e| format!("failed to create execution plan: {e}"))?;
-
+    let plan = NxcCore::prepare(command, args.dry_run)?;
     print_plan(&plan);
-
-    Executor::execute(plan).map_err(|e| e.to_string())?;
+    NxcCore::execute(plan).map_err(|e| e.to_string())?;
 
     Ok(())
 }

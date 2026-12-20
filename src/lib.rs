@@ -11,10 +11,7 @@ pub mod resolver;
 pub mod validator;
 
 use command::{Action, Command, Target};
-use executor::Executor;
-use planner::Planner;
-use resolver::Resolver;
-use validator::Validator;
+use core::NxcCore;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallOutcome {
@@ -46,17 +43,9 @@ pub fn install_package_with_password_outcome(
         },
     };
 
-    Validator::validate(&command).map_err(|e| e.to_string())?;
-
-    let target = Resolver::resolve(command.action.clone(), command.target)?;
-    let package_name = target.name.clone();
-
-    let plan = Planner::create(command.action, target);
-    let plan =
-        Planner::prepare(plan).map_err(|e| format!("failed to create execution plan: {e}"))?;
-
-    let outcome =
-        Executor::execute_with_password_outcome(plan, password).map_err(|e| e.to_string())?;
+    let plan = NxcCore::prepare(command, false)?;
+    let package_name = plan.target.name.clone();
+    let outcome = NxcCore::execute_with_outcome(plan, password).map_err(|e| e.to_string())?;
 
     Ok(InstallOutcome {
         package: package_name,
