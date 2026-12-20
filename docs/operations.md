@@ -47,3 +47,14 @@ reports application errors on stderr (exit 1). See tests/cli.rs.
   group, collecting failures. See inline tests in config, module, writer and
   dedicated, especially rollback_unstages_new_module_and_continues_after_an_index_error.
   Concurrent external edits and live rebuild recovery require separate host checks.
+
+## Catalog (#179)
+
+Recommendation latency (#216) makes extra lookups costly. Primary/all ranking
+(#223) must not cache the live
+configuration filter (#162). catalog.rs retains source validation, invalidation,
+ranking and query cache keys together. catalog/page.rs owns the bounded
+availability batches and offset contract. An empty filtered batch consumes
+offsets, unknown availability stays visible and icons load only for selected
+rows. Tests cover resume after the batch budget. No change to hot-loop work
+or cache lifetime is intended. Live Nix evaluation latency remains variable.
