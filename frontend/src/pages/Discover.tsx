@@ -422,6 +422,7 @@ function Discover() {
   const [recommendationReloadKey, setRecommendationReloadKey] = useState(0);
   const retryRecommendations = () =>
     setRecommendationReloadKey((current) => current + 1);
+  const resolvedLookup = useRef<string | null>(null);
   const recommendationIds =
     recommendationData?.recommendations
       .map((recommendation) => recommendation.id)
@@ -606,6 +607,15 @@ function Discover() {
       catalogPreparing,
     );
     if (!ids) return;
+    // Discover stays mounted behind details. Reuse only a complete lookup
+    // for this exact ranking, catalog attempt and explicit retry.
+    const lookupKey = JSON.stringify([
+      recommendationIds,
+      catalogAttemptId,
+      recommendationReloadKey,
+    ]);
+    if (resolvedLookup.current === lookupKey) return;
+    resolvedLookup.current = null;
     if (ids.length === 0) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- clear derived results when recommendation data is unavailable
       setRecommendedCatalogApps(null);
@@ -623,6 +633,7 @@ function Discover() {
 
         const foundIds = new Set(apps.map((app) => app.id));
         const missingIds = ids.filter((id) => !foundIds.has(id));
+        if (!missingIds.length) resolvedLookup.current = lookupKey;
         const fallbackApps = buildRecommendationFallbackApps(missingIds);
         const combinedApps = [
           ...apps,
@@ -693,6 +704,7 @@ function Discover() {
       cancelled = true;
     };
   }, [
+    catalogAttemptId,
     catalogPreparing,
     isDiscoverActive,
     recommendationIds,
