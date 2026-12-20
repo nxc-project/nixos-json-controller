@@ -362,6 +362,8 @@ GUI の機能改善やインストール済みアプリ管理などは引き続�
 
 # 開発・Issue運用
 
+実装とテストの入口は[コードベースマップ](docs/codebase-map.md)を参照してください。
+
 開発計画は次のIssueを起点に管理しています。
 
 - [プロジェクト憲章 #166](https://github.com/nxc-project/nixos-json-controller/issues/166)：目的・スコープ・成功基準

@@ -196,3 +196,30 @@ test('debug fallback-only mode bypasses provided icon candidates', async () => {
   }
 });
 
+
+test('diagnostics skip layout when disabled or filtered and tolerate a missing Tauri bridge', async () => {
+  for (const enabled of ['0', '1']) {
+    const vite = await createServer({
+      define: {
+        'import.meta.env.VITE_ICON_DEBUG': JSON.stringify(enabled),
+        'import.meta.env.VITE_ICON_DEBUG_PACKAGE': JSON.stringify(' FIRE '),
+      },
+      logLevel: 'silent',
+      server: { middlewareMode: true },
+      appType: 'custom',
+    })
+    try {
+      const diagnostics = await vite.ssrLoadModule('/src/components/app-icon-diagnostics.ts')
+      const unreadable = new Proxy({}, { get() { throw new Error('unexpected layout read') } })
+      const name = enabled === '1' ? 'Chrome: fire' : 'Firefox'
+      diagnostics.reportRenderedIcon(name, unreadable, null, unreadable)
+      diagnostics.reportLoadedIcon(name, 1, 'local', unreadable, false)
+      diagnostics.reportFallback('Firefox')
+      if (enabled === '1') {
+        assert.throws(() => diagnostics.reportLoadedIcon('Firefox', 1, 'local', unreadable, false))
+      }
+    } finally {
+      await vite.close()
+    }
+  }
+})

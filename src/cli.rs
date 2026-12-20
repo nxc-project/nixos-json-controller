@@ -1,9 +1,11 @@
+mod output;
+use output::{print_locations, print_plan, selection_method_name, yes_no};
 use std::env;
 
 use clap::Parser;
 use nixos_json_controller::{
     command::{Action, Command, Target},
-    executor::Executor,
+    core::NxcCore,
     nixos::{
         config::ConfigState,
         discovery::{
@@ -14,9 +16,7 @@ use nixos_json_controller::{
         status::{explain_package, explain_service},
         system::SystemState,
     },
-    planner::Planner,
     resolver::Resolver,
-    validator::Validator,
 };
 
 #[derive(Debug, Parser)]
@@ -70,7 +70,16 @@ pub fn run() -> Result<(), String> {
         _ => {}
     }
 
-    let (action, target) = match args.command.as_slice() {
+    let command = change_command(&args.command)?;
+    let plan = NxcCore::prepare(command, args.dry_run)?;
+    print_plan(&plan);
+    NxcCore::execute(plan).map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+fn change_command(args: &[String]) -> Result<Command, String> {
+    let (action, target) = match args {
         [target] => (Action::InstallPackage, target.clone()),
         [operation, target] => {
             let action = match operation.as_str() {
@@ -92,24 +101,10 @@ pub fn run() -> Result<(), String> {
         }
     };
 
-    let command = Command {
+    Ok(Command {
         action,
         target: Target { raw: target },
-    };
-
-    Validator::validate(&command).map_err(|e| e.to_string())?;
-
-    let target = Resolver::resolve(command.action.clone(), command.target)?;
-
-    let mut plan = Planner::create(command.action, target);
-    plan.dry_run = args.dry_run;
-    plan = Planner::prepare(plan).map_err(|e| format!("failed to create execution plan: {e}"))?;
-
-    print_plan(&plan);
-
-    Executor::execute(plan).map_err(|e| e.to_string())?;
-
-    Ok(())
+    })
 }
 
 fn print_help() {
@@ -322,42 +317,6 @@ fn search_matches(packages: &[String], query: &str) -> Vec<String> {
         .collect()
 }
 
-fn print_plan(plan: &nixos_json_controller::planner::ExecutionPlan) {
-    println!("Execution Plan");
-    println!();
-    println!("  Action: {:?}", plan.action);
-    println!("  Target: {}", plan.target.name);
-
-    if let Some(details) = &plan.details {
-        println!("  Strategy: {}", details.strategy);
-        println!("  Change required: {}", yes_no(details.change_required));
-        println!("  Rebuild required: {}", yes_no(details.rebuild_required));
-        println!("  Reason: {}", details.reason);
-        println!("  Affected files: {}", details.affected_files.len());
-
-        for path in &details.affected_files {
-            println!("    {}", path.display());
-        }
-    }
-
-    if plan.dry_run {
-        println!();
-        println!("Dry run: no configuration changes or rebuild will be performed.");
-    }
-}
-
-fn print_locations(label: &str, paths: &[std::path::PathBuf]) {
-    println!("{}: {}", label, paths.len());
-
-    for path in paths {
-        println!("  {}", path.display());
-    }
-}
-
-fn yes_no(value: bool) -> &'static str {
-    if value { "yes" } else { "no" }
-}
-
 fn run_discover() -> Result<(), String> {
     println!("NixOS Flake Discovery");
     println!();
@@ -497,22 +456,6 @@ fn run_discover() -> Result<(), String> {
     Ok(())
 }
 
-fn selection_method_name(
-    method: &nixos_json_controller::nixos::discovery::SelectionMethod,
-) -> &'static str {
-    use nixos_json_controller::nixos::discovery::SelectionMethod;
-
-    match method {
-        SelectionMethod::ExplicitCli => "explicit CLI",
-        SelectionMethod::ConfigFile => "config file",
-        SelectionMethod::EnvironmentVariable => "environment variable",
-        SelectionMethod::UniqueCandidate => "unique candidate",
-        SelectionMethod::HostnameMatch => "hostname match",
-        SelectionMethod::SystemMatch => "system match",
-        SelectionMethod::UserSelection => "user selection",
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{CliArgs, search_matches};
@@ -569,5 +512,28 @@ mod tests {
     fn help_and_version_are_handled_by_clap() {
         assert!(CliArgs::try_parse_from(["nxc", "--help"]).is_err());
         assert!(CliArgs::try_parse_from(["nxc", "--version"]).is_err());
+    }
+
+    #[test]
+    fn aliases_match_json_commands() {
+        for (alias, action) in [
+            ("", "install_package"),
+            ("i", "install_package"),
+            ("r", "remove_package"),
+            ("e", "enable_service"),
+            ("d", "disable_service"),
+        ] {
+            let args = format!("{alias} test")
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
+            let cli = super::change_command(&args).unwrap();
+            let json = nixos_json_controller::command::parser::parse(&format!(
+                r#"{{"action":"{action}","target":"test"}}"#
+            ))
+            .unwrap();
+            assert_eq!(cli.action, json.action);
+            assert_eq!(cli.target.raw, json.target.raw);
+        }
     }
 }

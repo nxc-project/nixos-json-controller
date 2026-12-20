@@ -70,3 +70,10 @@ test("cold start keeps the ranking of supported bundled recommendations", async 
   assert.ok(visible.length > 0);
   assert.deepEqual(visible, ids.filter((id) => visible.includes(id)));
 });
+
+test("preserves duplicate cards in order and omits empty or unavailable IDs", () => {
+  const ids = ["chromium", "", "unknown", "firefox", " ", "chromium"];
+  assert.deepEqual(buildRecommendationFallbackApps(ids).map(({ id }) => id),
+    ["chromium", "firefox", "chromium"]);
+  assert.equal(formatUnresolvedRecommendationMessage(["", " "]), undefined);
+});
