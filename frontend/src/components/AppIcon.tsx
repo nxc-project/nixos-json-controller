@@ -127,6 +127,7 @@ type AppIconProps = {
   name: string;
   packageId?: string;
   icon?: string;
+  lookupLocal?: boolean;
   iconCandidates?: string[];
   imageClassName: string;
   fallbackClassName: string;
@@ -136,6 +137,7 @@ type AppIconProps = {
 function AppIcon({
   name,
   packageId = name,
+  lookupLocal = false,
   icon,
   iconCandidates,
   imageClassName,
@@ -178,10 +180,7 @@ function AppIcon({
   // Ask Rust for fresh candidates so the current card/detail can render and persist it.
   useEffect(() => {
     let cancelled = false;
-    const handlePackageInstalled = (event: Event) => {
-      const detail = (event as CustomEvent<{ packageId?: string }>).detail;
-      if (detail?.packageId !== packageId) return;
-
+    const refresh = () => {
       void invoke<string[]>("get_icon_candidates", { package: packageId, name })
         .then((nextCandidates) => {
           if (!cancelled) {
@@ -198,6 +197,11 @@ function AppIcon({
         });
     };
 
+    if (lookupLocal) refresh();
+    const handlePackageInstalled = (event: Event) => {
+      const detail = (event as CustomEvent<{ packageId?: string }>).detail;
+      if (detail?.packageId === packageId) refresh();
+    };
     window.addEventListener("nxc:package-installed", handlePackageInstalled);
     return () => {
       cancelled = true;
@@ -206,7 +210,7 @@ function AppIcon({
         handlePackageInstalled,
       );
     };
-  }, [packageId, name, sourceIconCandidatesKey]);
+  }, [packageId, name, sourceIconCandidatesKey, lookupLocal]);
 
   // Reset the effective index when the package/candidate list changes.
   const candidateIndex =

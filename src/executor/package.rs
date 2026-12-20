@@ -117,53 +117,11 @@ pub fn execute_with_change(plan: ExecutionPlan) -> Result<PackageChange, Executo
                 .unwrap_or_default();
 
             if !paths.is_empty() {
-                let backups = nixos::dedicated::apply_file_changes(
-                    context.flake_root(),
-                    &paths,
-                    |path| {
-                        if config.is_safe_write_target(path) {
-                            Ok(())
-                        } else {
-                            Err(format!(
-                                "package '{}' is declared in a configuration file outside the safe write boundary: {}",
-                                plan.target.name,
-                                path.display(),
-                            ))
-                        }
-                    },
-                    |path| nixos::writer::remove_package(context.flake_root(), path, &plan.target.name),
-                )
-                .map_err(ExecutorError::NixosError)?;
-
-                Ok(PackageChange {
-                    backups,
-                    ..PackageChange::default()
-                })
+                remove_from_files(&context, &config, &plan, &paths)
             } else {
                 match remove_package_strategy(&config, &system, &plan.target.name) {
                     PackageRemoveStrategy::Declared { paths } => {
-                        let backups = nixos::dedicated::apply_file_changes(
-                            context.flake_root(),
-                            &paths,
-                            |path| {
-                                if config.is_safe_write_target(path) {
-                                    Ok(())
-                                } else {
-                                    Err(format!(
-                                        "package '{}' is declared in a configuration file outside the safe write boundary: {}",
-                                        plan.target.name,
-                                        path.display(),
-                                    ))
-                                }
-                            },
-                            |path| nixos::writer::remove_package(context.flake_root(), path, &plan.target.name),
-                        )
-                        .map_err(ExecutorError::NixosError)?;
-
-                        Ok(PackageChange {
-                            backups,
-                            ..PackageChange::default()
-                        })
+                        remove_from_files(&context, &config, &plan, &paths)
                     }
                     PackageRemoveStrategy::NotDeclared => Ok(PackageChange::default()),
                     PackageRemoveStrategy::Ambiguous { candidates } => {
@@ -205,4 +163,34 @@ fn format_paths(paths: &[PathBuf]) -> String {
         .map(|path| path.display().to_string())
         .collect::<Vec<_>>()
         .join(", ")
+}
+
+pub(super) fn remove_from_files(
+    context: &nixos::discovery::DiscoveryContext,
+    config: &nixos::config::ConfigState,
+    plan: &ExecutionPlan,
+    paths: &[PathBuf],
+) -> Result<PackageChange, ExecutorError> {
+    let backups = nixos::dedicated::apply_file_changes(
+        context.flake_root(),
+        paths,
+        |path| {
+            if config.is_safe_write_target(path) {
+                Ok(())
+            } else {
+                Err(format!(
+                    "package '{}' is declared in a configuration file outside the safe write boundary: {}",
+                    plan.target.name,
+                    path.display(),
+                ))
+            }
+        },
+        |path| nixos::writer::remove_package(context.flake_root(), path, &plan.target.name),
+    )
+    .map_err(ExecutorError::NixosError)?;
+
+    Ok(PackageChange {
+        backups,
+        ..PackageChange::default()
+    })
 }

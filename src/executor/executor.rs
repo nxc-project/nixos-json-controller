@@ -1,5 +1,5 @@
 use crate::command::Action;
-use crate::nixos;
+use crate::nixos::{self, discovery::DiscoveryContext};
 use crate::planner::ExecutionPlan;
 
 use super::error::ExecutorError;
@@ -68,6 +68,41 @@ impl Executor {
             Action::InstallPackage | Action::RemovePackage => None,
         };
 
+        Self::finish(
+            plan,
+            rebuild,
+            password,
+            package_change,
+            service_change,
+            None,
+        )
+    }
+
+    /// Keep the confirmed Discovery pinned through rebuild, verification and rollback.
+    pub(crate) fn execute_confirmed_removal(
+        plan: ExecutionPlan,
+        password: Option<&str>,
+        context: &DiscoveryContext,
+        config: &nixos::config::ConfigState,
+        file: &std::path::PathBuf,
+    ) -> Result<ExecutionOutcome, ExecutorError> {
+        let change =
+            super::package::remove_from_files(context, config, &plan, std::slice::from_ref(file))?;
+        Self::finish(plan, true, password, Some(change), None, Some(context))
+    }
+
+    fn finish(
+        plan: ExecutionPlan,
+        rebuild: bool,
+        password: Option<&str>,
+        package_change: Option<super::package::PackageChange>,
+        service_change: Option<super::service::ServiceChange>,
+        context: Option<&DiscoveryContext>,
+    ) -> Result<ExecutionOutcome, ExecutorError> {
+        let switch = || match context {
+            Some(context) => nixos::rebuild::switch_with_password_with_context(context, password),
+            None => nixos::rebuild::switch_with_password(password),
+        };
         let changed = package_change
             .as_ref()
             .map(|change| change.is_changed())
@@ -76,7 +111,7 @@ impl Executor {
 
         let state_verified = should_rebuild(&plan, changed, rebuild);
         if state_verified {
-            if let Err(error) = nixos::rebuild::switch_with_password(password) {
+            if let Err(error) = switch() {
                 return rollback_after_rebuild_failure(
                     error,
                     package_change.as_ref(),
@@ -89,7 +124,7 @@ impl Executor {
 
             let verification_result = match plan.action {
                 Action::InstallPackage | Action::RemovePackage => {
-                    verify_package_state(&plan.action, &plan.target.name)
+                    verify_package_state(&plan.action, &plan.target.name, context)
                 }
                 Action::EnableService | Action::DisableService => verify_service_state(
                     &plan.action,
@@ -101,11 +136,10 @@ impl Executor {
             };
 
             if let Err(error) = verification_result {
-                return rollback_after_verification_failure(
+                return rollback_after_verification_failure_with(
                     error,
-                    package_change.as_ref(),
-                    service_change.as_ref(),
-                    password,
+                    || rollback_change(package_change.as_ref(), service_change.as_ref()),
+                    switch,
                 )
                 .map(|()| ExecutionOutcome {
                     state_verified: false,
@@ -137,20 +171,6 @@ fn rollback_after_rebuild_failure(
     }
 
     Err(ExecutorError::NixosError(error))
-}
-
-/// Roll back a change and restore the previous system after verification fails.
-fn rollback_after_verification_failure(
-    error: String,
-    package_change: Option<&super::package::PackageChange>,
-    service_change: Option<&super::service::ServiceChange>,
-    password: Option<&str>,
-) -> Result<(), ExecutorError> {
-    rollback_after_verification_failure_with(
-        error,
-        || rollback_change(package_change, service_change),
-        || nixos::rebuild::switch_with_password(password),
-    )
 }
 
 /// Restore the previous configuration and rebuild it after a failed verification.
@@ -200,7 +220,25 @@ fn rollback_change(
 }
 
 /// Check whether the active system reflects the requested package action.
-fn verify_package_state(action: &Action, package: &str) -> Result<(), String> {
+fn verify_package_state(
+    action: &Action,
+    package: &str,
+    pinned: Option<&DiscoveryContext>,
+) -> Result<(), String> {
+    if let Some(context) = pinned {
+        // GUI removals must use the same complete output paths as the inventory.
+        let states = nixos::status::package_states_in_context(
+            context,
+            &[package.to_owned()],
+            std::time::Instant::now(),
+        )?;
+        return match states.as_slice() {
+            [state] if state.configured == Some(false) && state.active == Some(false) => Ok(()),
+            _ => Err(format!(
+                "削除後の設定とシステムの状態を確認できませんでした: {package}"
+            )),
+        };
+    }
     let system = nixos::system::SystemState::discover()?;
     let context = nixos::flake::discovery_context()?;
     let present = system.has_package_reference(

@@ -44,14 +44,13 @@ function InstallButtonInstance({
   const [passwordRequired, setPasswordRequired] = useState(false);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [installSucceeded, setInstallSucceeded] = useState(false);
   const [verificationPending, setVerificationPending] = useState(false);
   const passwordPromptOpenRef = useRef(false);
   const unmountedRef = useRef(false);
 
   const installPhase = installPhases[packageId] ?? null;
   const busy = installPhase !== null;
-  const effectiveInstalled = installed || installSucceeded;
+  const effectiveInstalled = installed;
   const installDisabled =
     busy || verificationPending || effectiveInstalled || !statusKnown;
 
@@ -105,19 +104,16 @@ function InstallButtonInstance({
         // Reuse the backend's verification after nixos-rebuild instead of
         // running another Nix evaluation for the same package.
         markPackageActiveVerified(result.package);
-        setInstallSucceeded(true);
         void notifyPackageInstalled(result.package);
       } else {
         // A successful no-op path does not prove that the package is active.
         // Invalidate older lookups and refresh the actual state in the background.
         markPackageNeedsVerification(result.package);
-        setInstallSucceeded(false);
         setVerificationPending(true);
         void refreshPackage(result.package)
           .then((state) => {
             if (unmountedRef.current || state === null) return;
             if (state.active === true) {
-              setInstallSucceeded(true);
               void notifyPackageInstalled(result.package);
             } else {
               setError(
@@ -197,8 +193,7 @@ function InstallButtonInstance({
   };
 
   const renderInstallButtonContent = () => {
-    if (effectiveInstalled)
-      return activePackageLabel(installSucceeded ? null : configured);
+    if (effectiveInstalled) return activePackageLabel(configured);
     if (verificationPending) return "処理完了";
 
     switch (installPhase) {

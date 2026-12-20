@@ -37,7 +37,8 @@ export function shouldReuseSearchOnReturn(
   targetQuery: string,
 ): boolean {
   return (
-    previousPathname.startsWith("/apps/") &&
+    (previousPathname.startsWith("/apps/") ||
+      previousPathname === "/installed") &&
     targetPathname === "/discover" &&
     currentQuery.trim() === targetQuery.trim()
   );

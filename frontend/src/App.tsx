@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router";
 import WindowTitleBar from "@/components/WindowTitleBar";
 import AppDetail from "@/pages/AppDetail";
 import { shouldRestoreDiscoverScroll } from "@/pages/discover-search-state";
+import Installed from "@/pages/Installed";
 import Discover from "@/pages/Discover";
 import { AppStateProvider } from "@/lib/app-state";
 
@@ -75,6 +76,7 @@ function App() {
           </div>
         )}
         <Routes>
+          <Route path="/installed" element={<Installed />} />
           <Route path="/discover" element={null} />
           <Route path="/apps/:id" element={<AppDetail />} />
           <Route path="/" element={<Navigate to="/discover" replace />} />

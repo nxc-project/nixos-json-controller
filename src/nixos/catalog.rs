@@ -455,6 +455,10 @@ fn prepare_catalog_internal(force_refresh: bool) -> Result<CatalogPreparationSta
     prepared.map(|(_, status)| status)
 }
 
+pub(crate) fn cached_display_name(id: &str) -> Option<String> {
+    Some(catalog_index_for_lookup()?.packages.get(id)?.name.clone())
+}
+
 /// Return a ready in-memory catalog without starting or waiting for catalog generation.
 fn catalog_index_for_lookup() -> Option<Arc<CatalogIndex>> {
     let runtime = catalog_runtime()

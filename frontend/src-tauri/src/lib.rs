@@ -1,5 +1,34 @@
+use nixos_json_controller::nixos::installed;
 use serde::Serialize;
 use std::process::Command;
+use std::sync::Mutex;
+
+// Install and removal both edit shared modules and rebuild the same system.
+static MUTATION: Mutex<()> = Mutex::new(());
+fn lock_mutation() -> Result<std::sync::MutexGuard<'static, ()>, String> {
+    MUTATION
+        .try_lock()
+        .map_err(|_| "別の変更処理が進行中です。".into())
+}
+
+#[tauri::command]
+async fn list_installed() -> Result<installed::Inventory, String> {
+    tauri::async_runtime::spawn_blocking(installed::list)
+        .await
+        .map_err(|_| "一覧を取得できません")?
+}
+
+#[tauri::command]
+async fn remove_app(confirmed: installed::Removal, password: Option<String>) -> Result<(), String> {
+    validate_required_input(&confirmed.id, "package", MAX_INSTALL_PACKAGE_BYTES)?;
+    validate_sudo_password(password.as_deref())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = lock_mutation()?;
+        installed::remove(confirmed, password.as_deref())
+    })
+    .await
+    .map_err(|_| "削除処理が中断されました")?
+}
 
 const MAX_INSTALL_PACKAGE_BYTES: usize = 64;
 const MAX_PASSWORD_BYTES: usize = 1024;
@@ -178,6 +207,7 @@ async fn install_app(package: String, password: Option<String>) -> Result<Instal
     validate_sudo_password(password.as_deref())?;
 
     tauri::async_runtime::spawn_blocking(move || {
+        let _guard = lock_mutation()?;
         let outcome = nixos_json_controller::install_package_with_password_outcome(
             &package,
             password.as_deref(),
@@ -311,6 +341,8 @@ pub fn run() {
             log_icon_debug,
             sudo_available,
             install_app,
+            list_installed,
+            remove_app,
             refresh_local_icon_cache,
             get_icon_candidates,
             prepare_catalog,
@@ -338,6 +370,14 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn package_mutations_cannot_overlap() {
+        let guard = lock_mutation().unwrap();
+        assert!(lock_mutation().is_err());
+        drop(guard);
+        assert!(lock_mutation().is_ok());
+    }
 
     #[test]
     fn recommendation_documents_must_be_valid_non_empty_and_bounded() {

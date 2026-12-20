@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import appLogo from "../../src-tauri/icons/nxc-app.svg";
+import Sidebar from "@/components/Sidebar";
 import {
   BookOpen,
   Briefcase,
@@ -474,9 +474,11 @@ function Discover() {
       navigationType,
     );
 
-    const returningFromDetails = previousPathname.startsWith("/apps/");
+    const returningToSearch =
+      previousPathname.startsWith("/apps/") ||
+      previousPathname === "/installed";
     let nextQuery: string;
-    if (returningFromDetails) {
+    if (returningToSearch) {
       nextQuery = initialQuery;
       if (
         shouldReuseSearchOnReturn(
@@ -740,37 +742,8 @@ function Discover() {
 
   return (
     <div className="min-h-[calc(100vh-2.5rem)] bg-background text-foreground">
-      <div className="flex min-h-[calc(100vh-2.5rem)]">
-        <aside className="hidden w-64 shrink-0 bg-sidebar lg:block">
-          <div className="sticky top-10 flex h-[calc(100vh-2.5rem)] flex-col bg-sidebar p-6">
-            <div className="flex items-center gap-3">
-              <div className="flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white p-1 shadow-sm">
-                <img
-                  src={appLogo}
-                  alt=""
-                  aria-hidden="true"
-                  className="size-full object-contain"
-                />
-              </div>
-              <div>
-                <p className="font-semibold tracking-tight">NXC LOUNGE</p>
-                <p className="text-xs text-muted-foreground">
-                  NixOS向けアプリストア
-                </p>
-              </div>
-            </div>
-
-            <nav aria-label="App Store" className="mt-8 space-y-2">
-              <div
-                aria-current="page"
-                className="flex items-center gap-3 rounded-lg bg-sidebar-accent px-3 py-2.5 text-sm font-semibold text-sidebar-accent-foreground transition-colors"
-              >
-                <Search className="size-4 text-primary" />
-                アプリを探す
-              </div>
-            </nav>
-          </div>
-        </aside>
+      <div className="flex min-h-[calc(100vh-2.5rem)] flex-col lg:flex-row">
+        <Sidebar />
 
         <div className="min-w-0 flex-1">
           <main className="w-full px-5 py-6 sm:px-6 lg:px-8 lg:py-8">
