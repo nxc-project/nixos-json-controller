@@ -245,6 +245,16 @@ pub(crate) fn evaluate_package_paths(
         .collect())
 }
 
+pub(crate) fn evaluate_availability(
+    root: &Path,
+    configuration: &str,
+    packages: &[String],
+) -> Result<Vec<Option<bool>>, String> {
+    evaluate_batch(root, configuration, packages, |paths| {
+        format!("({}) [{paths}]", include_str!("package-availability.nix"))
+    })
+}
+
 fn paths_expression(paths: &str) -> String {
     format!("({}) [{paths}]", include_str!("package-outputs.nix"))
 }

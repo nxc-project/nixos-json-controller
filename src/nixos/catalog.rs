@@ -252,15 +252,15 @@ fn filter_installable_results(results: RankedCatalogResults) -> RankedCatalogRes
         .iter()
         .map(|(_, package)| package.id.clone())
         .collect::<Vec<_>>();
-    match provenance::evaluate_package_output_names(&flake_root, &configuration_name, &ids) {
-        Ok(output_names) if output_names.len() == results.len() => {
-            retain_resolved_packages(results, output_names)
+    match provenance::evaluate_availability(&flake_root, &configuration_name, &ids) {
+        Ok(availability) if availability.len() == results.len() => {
+            retain_available_packages(results, availability)
         }
-        Ok(output_names) => {
+        Ok(availability) => {
             eprintln!(
                 "[nxc-catalog] installability filter skipped: expected {} entries, got {}",
                 results.len(),
-                output_names.len()
+                availability.len()
             );
             results
         }
@@ -273,15 +273,15 @@ fn filter_installable_results(results: RankedCatalogResults) -> RankedCatalogRes
     }
 }
 
-/// Keep only attributes that resolve to at least one selected NixOS package output.
-fn retain_resolved_packages(
+/// Only a definite rejection hides a package. Evaluation errors remain visible.
+fn retain_available_packages(
     results: RankedCatalogResults,
-    output_names: Vec<Option<Vec<String>>>,
+    availability: Vec<Option<bool>>,
 ) -> RankedCatalogResults {
     results
         .into_iter()
-        .zip(output_names)
-        .filter_map(|(result, outputs)| outputs.filter(|names| !names.is_empty()).map(|_| result))
+        .zip(availability)
+        .filter_map(|(result, available)| (available != Some(false)).then_some(result))
         .collect()
 }
 
@@ -1830,7 +1830,7 @@ mod tests {
     }
 
     #[test]
-    fn installability_filter_keeps_only_packages_resolved_by_selected_configuration() {
+    fn installability_filter_hides_rejections_but_preserves_unknowns() {
         let package = |id: &str| CatalogPackage {
             id: id.to_string(),
             name: id.to_string(),
@@ -1848,12 +1848,10 @@ mod tests {
             (80, package("chromium")),
         ];
 
-        let filtered = retain_resolved_packages(
-            results,
-            vec![Some(vec!["firefox-1".to_string()]), None, Some(vec![])],
-        );
+        let filtered = retain_available_packages(results, vec![Some(true), Some(false), None]);
 
-        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered.len(), 2);
+        assert_eq!(filtered[1].1.id, "chromium");
         assert_eq!(filtered[0].0, 100);
         assert_eq!(filtered[0].1.id, "firefox");
     }
