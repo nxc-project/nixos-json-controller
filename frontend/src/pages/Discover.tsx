@@ -1,3 +1,5 @@
+import DiscoverSpecial from "./DiscoverSpecial";
+import { specialInput, searchInput, collections } from "./discover-special";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import Sidebar from "@/components/Sidebar";
@@ -141,8 +143,9 @@ function Discover() {
   const location = useLocation();
   const navigationType = useNavigationType();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialQuery = searchParams.get("query")?.trim() ?? "";
+  const initialQuery = searchInput(searchParams.get("query") ?? "");
   const [query, setQuery] = useState(initialQuery);
+  const mode = specialInput(query);
   const [submittedQuery, setSubmittedQuery] = useState(initialQuery);
   const [results, setResults] = useState<App[]>([]);
   const [searching, setSearching] = useState(false);
@@ -187,6 +190,7 @@ function Discover() {
 
   const runSearch = useCallback(
     (searchQuery: string) => {
+      if (specialInput(searchQuery)) return;
       const startedAt = performance.now();
       const requestId = ++searchRequestIdRef.current;
       resetQueuedPackageStates();
@@ -396,12 +400,11 @@ function Discover() {
   }, [submittedQuery]);
 
   useEffect(() => {
-    const currentQuery = submittedQueryRef.current.trim();
+    const currentQuery = submittedQueryRef.current;
     if (catalogPreparing || catalogAttemptId === 0 || !currentQuery) {
       return;
     }
     clearSearchCache();
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- restart the current query only after catalog verification finishes
     runSearch(currentQuery);
   }, [catalogAttemptId, catalogPreparing, runSearch]);
 
@@ -411,9 +414,11 @@ function Discover() {
   useEffect(() => {
     recommendationDataRef.current = recommendationData;
   }, [recommendationData]);
-  const [recommendedCatalogApps, setRecommendedCatalogApps] = useState<
-    App[] | null
-  >(null);
+  const [resolvedApps, setResolvedApps] = useState<{
+    combined: App[];
+    verified: App[];
+  } | null>(null);
+  const recommendedCatalogApps = resolvedApps?.combined ?? null;
   const [recommendationStatus, setRecommendationStatus] =
     useState<RecommendationStatus>("loading");
   const [recommendationMessage, setRecommendationMessage] = useState<
@@ -422,6 +427,7 @@ function Discover() {
   const [recommendationReloadKey, setRecommendationReloadKey] = useState(0);
   const retryRecommendations = () =>
     setRecommendationReloadKey((current) => current + 1);
+  const resolvedLookup = useRef<string | null>(null);
   const recommendationIds =
     recommendationData?.recommendations
       .map((recommendation) => recommendation.id)
@@ -606,9 +612,18 @@ function Discover() {
       catalogPreparing,
     );
     if (!ids) return;
+    // Discover stays mounted behind details. Reuse only a complete lookup
+    // for this exact ranking, catalog attempt and explicit retry.
+    const lookupKey = JSON.stringify([
+      recommendationIds,
+      catalogAttemptId,
+      recommendationReloadKey,
+    ]);
+    if (resolvedLookup.current === lookupKey) return;
+    resolvedLookup.current = null;
     if (ids.length === 0) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- clear derived results when recommendation data is unavailable
-      setRecommendedCatalogApps(null);
+      setResolvedApps(null);
       return;
     }
 
@@ -623,6 +638,7 @@ function Discover() {
 
         const foundIds = new Set(apps.map((app) => app.id));
         const missingIds = ids.filter((id) => !foundIds.has(id));
+        if (!missingIds.length) resolvedLookup.current = lookupKey;
         const fallbackApps = buildRecommendationFallbackApps(missingIds);
         const combinedApps = [
           ...apps,
@@ -630,7 +646,7 @@ function Discover() {
         ];
         const combinedIds = new Set(combinedApps.map((app) => app.id));
         const unresolvedIds = ids.filter((id) => !combinedIds.has(id));
-        setRecommendedCatalogApps(combinedApps);
+        setResolvedApps({ combined: combinedApps, verified: apps });
 
         if (apps.length > 0) {
           if (fallbackApps.length > 0 || unresolvedIds.length > 0) {
@@ -675,7 +691,7 @@ function Discover() {
         if (cancelled) return;
 
         const fallbackApps = buildRecommendationFallbackApps(ids);
-        setRecommendedCatalogApps(fallbackApps);
+        setResolvedApps({ combined: fallbackApps, verified: [] });
         if (fallbackApps.length > 0) {
           setRecommendationStatus("fallback");
           setRecommendationMessage(
@@ -693,6 +709,7 @@ function Discover() {
       cancelled = true;
     };
   }, [
+    catalogAttemptId,
     catalogPreparing,
     isDiscoverActive,
     recommendationIds,
@@ -727,8 +744,8 @@ function Discover() {
 
   const handleSearch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const normalized = query.trim();
-    if (!normalized) return;
+    const normalized = searchInput(query);
+    if (!normalized || mode) return;
 
     setSubmittedQuery(normalized);
     pendingUrlQueryRef.current = normalized;
@@ -765,17 +782,19 @@ function Discover() {
                       <Search className="absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-primary" />
                       <Input
                         className="h-11 rounded-xl border-border bg-card pl-10 pr-3 text-sm ring-offset-background placeholder:text-muted-foreground/70 focus-visible:border-primary focus-visible:ring-primary/20 sm:text-base md:text-base!"
+                        aria-label="アプリを検索"
                         placeholder="アプリ、言語、ライブラリ、ツールを検索..."
                         value={query}
                         onChange={(event) => {
                           const value = event.target.value;
                           setQuery(value);
-                          if (!value.trim()) {
+                          const nextMode = specialInput(value);
+                          if (!value.trim() || nextMode || mode) {
                             // Cancel any older request so it cannot repopulate cleared results.
                             searchRequestIdRef.current += 1;
                             resetQueuedPackageStates();
                             setSearching(false);
-                            setSubmittedQuery("");
+                            setSubmittedQuery(nextMode ?? "");
                             setResults([]);
                             resultIdsRef.current.clear();
                             setNextOffset(0);
@@ -786,8 +805,10 @@ function Discover() {
                             loadingMoreRef.current = false;
                             loadingMoreRequestIdRef.current = null;
                             setSearchError(null);
-                            pendingUrlQueryRef.current = "";
-                            setSearchParams({});
+                            pendingUrlQueryRef.current = nextMode ?? "";
+                            setSearchParams(
+                              nextMode ? { query: nextMode } : {},
+                            );
                           }
                         }}
                         autoFocus
@@ -796,7 +817,9 @@ function Discover() {
                     <Button
                       type="submit"
                       className="h-11 rounded-full bg-primary px-5 font-semibold text-primary-foreground shadow-sm shadow-blue-500/20 hover:bg-primary/90"
-                      disabled={!query.trim() || searching || catalogPreparing}
+                      disabled={
+                        !!mode || !query.trim() || searching || catalogPreparing
+                      }
                     >
                       <Search className="mr-2 size-4" />
                       検索
@@ -824,7 +847,24 @@ function Discover() {
             </section>
 
             <section className="mt-6 lg:mt-8">
-              {!hasResults ? (
+              <span className="sr-only" role="status">
+                {mode === ":nya"
+                  ? "NXC LOUNGE の看板ねこ。きょうのビルドは、ひなたで待つにゃ。"
+                  : mode
+                    ? collections[mode].title
+                    : ""}
+              </span>
+              {mode ? (
+                <DiscoverSpecial
+                  mode={mode}
+                  apps={
+                    catalogPreparing || recommendationStatus === "loading"
+                      ? null
+                      : (resolvedApps?.verified ??
+                        (recommendationStatus === "unavailable" ? [] : null))
+                  }
+                />
+              ) : !hasResults ? (
                 <DiscoverPreSearch
                   query={query}
                   hasRecommendations={recommendedApps.length > 0}
