@@ -102,3 +102,12 @@ test("keeps queries separate and bounds the number of cached queries", async () 
   assert.equal(cache.findCached("vscode", "vscode"), undefined);
   assert.equal(cache.findCached("chromium", "chromium")?.id, "chromium");
 });
+
+test("variant pages do not leak into normal or literal searches", async () => {
+  const cache = new SearchPageCache();
+  for (const q of ["tool", "tool -a", "tool -A"]) {
+    await cache.load(q, 0, 40, async () => page([q], 1, false));
+    assert.equal(cache.findCached(q, q)?.id, q);
+  }
+  assert.equal(cache.findCached("tool", "tool -a"), undefined);
+});

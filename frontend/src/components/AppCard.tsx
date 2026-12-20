@@ -62,6 +62,11 @@ function AppCard({
           <div className="flex items-start gap-2">
             <h3 className="line-clamp-1 text-xl font-semibold leading-7 tracking-tight">
               {name}
+              {id !== name && (
+                <span className="ml-2 text-sm font-normal text-muted-foreground">
+                  {id}
+                </span>
+              )}
             </h3>
             {installed && (
               <Badge
