@@ -17,3 +17,14 @@ match in installed::remove before execute_confirmed_removal. Never replace it
 with generic execution. Verification failure here is an error. Recovery remains
 in the executor. JSON parser output can be passed to prepare directly. There
 is no production JSON listener.
+
+## CLI ownership
+
+Clap handles flags, help/version and parse errors (exit 2). cli::run reserves
+read/discovery verbs and checks dry-run eligibility before change_command
+interprets a single argument as installation. Keeping that ordering prevents
+missing search arguments becoming installs. The pure conversion is tested
+against JSON aliases. cli/output owns shared location, boolean, plan and
+selection formatting used across branches. Command-specific queries and
+printing stay together where partial errors affect the next line. main
+reports application errors on stderr (exit 1). See tests/cli.rs.
