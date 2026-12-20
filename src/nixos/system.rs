@@ -210,7 +210,7 @@ fn log_perf_duration(stage: &str, elapsed: std::time::Duration) {
 }
 
 /// /run/current-system/sw/bin の内容を取得する。
-fn discover_binaries(bin_directory: &Path) -> Result<BTreeMap<String, PathBuf>, String> {
+pub(crate) fn discover_binaries(bin_directory: &Path) -> Result<BTreeMap<String, PathBuf>, String> {
     let entries = std::fs::read_dir(bin_directory).map_err(|e| {
         format!(
             "failed to read system binary directory {}: {}",

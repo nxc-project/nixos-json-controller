@@ -117,3 +117,15 @@ test("resets the empty-page streak after a page returns results", () => {
     paused: false,
   });
 });
+
+test("installed keeps the mounted search and scroll only for the same query", () => {
+  assert.equal(
+    shouldReuseSearchOnReturn("/installed", "/discover", "git", "git"),
+    true,
+  );
+  assert.equal(
+    shouldReuseSearchOnReturn("/installed", "/discover", "git", "vim"),
+    false,
+  );
+  assert.equal(shouldRestoreDiscoverScroll("/installed", "git", "git"), true);
+});

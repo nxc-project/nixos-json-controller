@@ -49,12 +49,17 @@ pub fn package_states(packages: &[String]) -> Result<Vec<PackageState>, String> 
         return Ok(Vec::new());
     }
 
-    let total_started = Instant::now();
-
     let stage_started = Instant::now();
     let context = DiscoveryContext::load()?;
     log_perf_duration("package_states.discovery_context", stage_started.elapsed());
+    package_states_in_context(&context, packages, stage_started)
+}
 
+pub(crate) fn package_states_in_context(
+    context: &DiscoveryContext,
+    packages: &[String],
+    total_started: Instant,
+) -> Result<Vec<PackageState>, String> {
     let stage_started = Instant::now();
     let provenance = super::provenance::evaluate_option(
         context.flake_root(),

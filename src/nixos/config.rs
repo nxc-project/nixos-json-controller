@@ -473,6 +473,12 @@ fn contains_assignment(content: &str, attribute: &str) -> bool {
 }
 
 pub(crate) fn parse_system_package_names(content: &str) -> Vec<String> {
+    // Use the writer's tokenization for simple lists, including several items per line.
+    if content.contains("environment.systemPackages")
+        && let Ok(names) = super::module::editable_package_names(content)
+    {
+        return names;
+    }
     let Some(start) = find_system_packages_list(content) else {
         return Vec::new();
     };

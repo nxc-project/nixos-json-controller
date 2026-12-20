@@ -225,6 +225,16 @@ fn find_editable_system_packages_list(content: &str) -> Result<(usize, usize), S
     Ok((cursor, list_end))
 }
 
+pub(crate) fn editable_package_names(content: &str) -> Result<Vec<String>, String> {
+    let (start, end) = find_editable_system_packages_list(content)?;
+    Ok(
+        parse_simple_package_list(content, start + 1, end, &nix_code_mask(content))?
+            .into_iter()
+            .map(|item| item.name)
+            .collect(),
+    )
+}
+
 fn parse_simple_package_list(
     content: &str,
     start: usize,

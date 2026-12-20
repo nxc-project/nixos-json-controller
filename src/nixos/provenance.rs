@@ -94,7 +94,7 @@ pub fn evaluate_option(
     );
 
     let output = Command::new("nix")
-        .args(["eval", "--json", &expression])
+        .args(["eval", "--no-write-lock-file", "--json", &expression])
         .current_dir(flake_root)
         .output()
         .map_err(|error| format!("failed to execute nix: {error}"))?;
@@ -295,7 +295,14 @@ fn evaluate_batch<T: serde::de::DeserializeOwned>(
     let expression = format!(".#nixosConfigurations.{}", configuration_name);
 
     let output = Command::new("nix")
-        .args(["eval", "--json", "--apply", &apply_expression, &expression])
+        .args([
+            "eval",
+            "--no-write-lock-file",
+            "--json",
+            "--apply",
+            &apply_expression,
+            &expression,
+        ])
         .current_dir(flake_root)
         .output()
         .map_err(|error| {
@@ -420,7 +427,10 @@ fn evaluate_optional_service_option(
     }
 }
 
-fn resolve_definition_file(flake_root: &Path, definition_file: &Path) -> Option<PathBuf> {
+pub(crate) fn resolve_definition_file(
+    flake_root: &Path,
+    definition_file: &Path,
+) -> Option<PathBuf> {
     if definition_file.is_relative() {
         let candidate = flake_root.join(definition_file);
         return candidate.is_file().then_some(candidate);

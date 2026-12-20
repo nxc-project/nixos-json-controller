@@ -7,6 +7,7 @@ pub mod discovery;
 pub mod flake;
 pub mod generator;
 pub mod import;
+pub mod installed;
 pub mod module;
 pub mod provenance;
 pub mod rebuild;
