@@ -1,3 +1,4 @@
+import { searchInput } from "./discover-special";
 import { useEffect, useState } from "react";
 import { ArrowLeft, ExternalLink, Package, Tag } from "lucide-react";
 import { Link, useParams, useSearchParams } from "react-router";
@@ -16,7 +17,7 @@ type PackageStatusLookup =
 function AppDetail() {
   const { id } = useParams();
   const [searchParams] = useSearchParams();
-  const returnQuery = searchParams.get("query")?.trim() ?? "";
+  const returnQuery = searchInput(searchParams.get("query") ?? "");
   const { states, refreshPackage } = useAppState();
   const [app, setApp] = useState<App | undefined>();
   const [loadingApp, setLoadingApp] = useState(true);
