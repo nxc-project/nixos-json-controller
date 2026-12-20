@@ -28,3 +28,22 @@ against JSON aliases. cli/output owns shared location, boolean, plan and
 selection formatting used across branches. Command-specific queries and
 printing stay together where partial errors affect the next line. main
 reports application errors on stderr (exit 1). See tests/cli.rs.
+
+## Configuration safety (#180)
+
+- config::ConfigState::discover collects declarations and classifies write
+  safety (including duplicate assignments). parse_relative_imports supplies
+  graph edges. It cannot certify a specific editable imports list.
+- module supplies code masks and balanced delimiters for declaration edits.
+  dedicated::ensure_import additionally checks active literal paths, list
+  scope and root ambiguity. Keep the different scanners separate. A path in
+  a comment or conditional cannot justify skipping a necessary import.
+- writer resolves symlinks and performs atomic writes. dedicated validates
+  before mutation and owns FileBackup and rollback_changes. A backup must
+  still point to its captured target. Ambiguity or retargeting stops writes.
+- A staged blob may differ from both the backup and current worktree. The
+  isolated dedicated/index module owns Git path handling and index entries.
+  Rollback still attempts index, backups and new files in reverse order per
+  group, collecting failures. See inline tests in config, module, writer and
+  dedicated, especially rollback_unstages_new_module_and_continues_after_an_index_error.
+  Concurrent external edits and live rebuild recovery require separate host checks.
