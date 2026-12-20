@@ -1,3 +1,9 @@
+function cacheKey(query: string): string {
+  const input = query.trim();
+  if (!input) return "";
+  return JSON.stringify([/(?:^|\s)-a$/.test(input), input.toLowerCase()]);
+}
+
 export type CatalogSearchPage<T> = {
   results: T[];
   nextOffset: number;
@@ -32,7 +38,7 @@ export class SearchPageCache<T extends { id: string }> {
     limit: number,
     loader: () => Promise<CatalogSearchPage<T>>,
   ): Promise<CatalogSearchPage<T>> {
-    const key = query.trim().toLowerCase();
+    const key = cacheKey(query);
     if (!key)
       return {
         results: [],
@@ -82,7 +88,7 @@ export class SearchPageCache<T extends { id: string }> {
 
   /** Find a package across the pages already loaded for a query. */
   findCached(query: string, id: string): T | undefined {
-    const key = query.trim().toLowerCase();
+    const key = cacheKey(query);
     const entry = this.entries.get(key);
     if (!entry) return undefined;
 

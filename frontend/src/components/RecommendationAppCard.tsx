@@ -1,3 +1,4 @@
+import { activePackageLabel } from "@/lib/package-state";
 import { ArrowUpRight, Star, TrendingUp } from "lucide-react";
 import { Link } from "react-router";
 import { Badge } from "@/components/ui/badge";
@@ -12,6 +13,7 @@ type RecommendationAppCardProps = {
   rank: number;
   featured: boolean;
   installed: boolean;
+  configured?: boolean | null;
   statusKnown: boolean;
   statusLoading: boolean;
 };
@@ -23,6 +25,7 @@ export default function RecommendationAppCard({
   rank,
   featured,
   installed,
+  configured,
   statusKnown,
   statusLoading,
 }: RecommendationAppCardProps) {
@@ -63,7 +66,7 @@ export default function RecommendationAppCard({
                 </Link>
                 {installed && (
                   <Badge variant="secondary" className="rounded-md">
-                    インストール済み
+                    {activePackageLabel(configured)}
                   </Badge>
                 )}
               </div>
@@ -125,6 +128,7 @@ export default function RecommendationAppCard({
                 packageId={app.id}
                 appName={app.name}
                 installed={installed}
+                configured={configured}
                 statusKnown={statusKnown}
                 statusLoading={statusLoading}
                 className="h-9 rounded-full px-4 text-sm"
@@ -179,7 +183,7 @@ export default function RecommendationAppCard({
                 variant="secondary"
                 className="rounded-md px-1.5 py-0 text-[10px]"
               >
-                インストール済み
+                {activePackageLabel(configured)}
               </Badge>
             )}
           </div>
@@ -216,6 +220,7 @@ export default function RecommendationAppCard({
             packageId={app.id}
             appName={app.name}
             installed={installed}
+            configured={configured}
             statusKnown={statusKnown}
             statusLoading={statusLoading}
             className="h-9 w-full rounded-full px-3 text-sm"

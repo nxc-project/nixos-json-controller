@@ -42,7 +42,7 @@ impl PackageSystemSnapshot {
             cached_packages_for_generation(cache, &current_generation, || {
                 let query_started = Instant::now();
                 let result = resolve_system_sw(&current_generation)
-                    .and_then(|system_sw| discover_system_packages(&system_sw));
+                    .and_then(|system_sw| discover_system_paths(&system_sw));
                 log_perf_duration("nix_store_references", query_started.elapsed());
                 result
             })?;
@@ -242,6 +242,17 @@ fn discover_binaries(bin_directory: &Path) -> Result<BTreeMap<String, PathBuf>, 
 
 /// 現在のsystem generationが直接参照しているNix store pathを取得する。
 fn discover_system_packages(system_sw: &Path) -> Result<BTreeSet<String>, String> {
+    Ok(discover_system_paths(system_sw)?
+        .iter()
+        .filter_map(|path| {
+            let (_, name) = Path::new(path).file_name()?.to_str()?.split_once('-')?;
+            Some(name.to_owned())
+        })
+        .collect())
+}
+
+// Only direct references of system.path, never the transitive closure.
+fn discover_system_paths(system_sw: &Path) -> Result<BTreeSet<String>, String> {
     let output = Command::new("nix-store")
         .args(["--query", "--references"])
         .arg(system_sw)
@@ -259,12 +270,7 @@ fn discover_system_packages(system_sw: &Path) -> Result<BTreeSet<String>, String
 
     Ok(String::from_utf8_lossy(&output.stdout)
         .lines()
-        .filter_map(|line| {
-            let path = Path::new(line.trim());
-            let name = path.file_name()?.to_string_lossy();
-            let (_, name) = name.split_once('-')?;
-            Some(name.to_string())
-        })
+        .map(|line| line.trim().to_owned())
         .collect())
 }
 

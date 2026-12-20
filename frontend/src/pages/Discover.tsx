@@ -830,7 +830,8 @@ function Discover() {
                     </Button>
                   </div>
                   <p className="mt-1 px-1 text-xs text-muted-foreground">
-                    Enterキーで検索
+                    Enterキーで検索。検索語の末尾に「
+                    -a」を付けると派生版も表示します。
                   </p>
                 </form>
 
@@ -869,6 +870,9 @@ function Discover() {
                         app={featuredRecommendation}
                         recommendation={featuredRecommendation.recommendation}
                         rank={1}
+                        configured={
+                          states[featuredRecommendation.id]?.configured
+                        }
                         featured
                         installed={
                           states[featuredRecommendation.id]?.active === true
@@ -947,6 +951,7 @@ function Discover() {
                                           ? 2
                                           : 1)
                                       }
+                                      configured={states[app.id]?.configured}
                                       featured={false}
                                       installed={
                                         states[app.id]?.active === true

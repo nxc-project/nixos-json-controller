@@ -472,7 +472,7 @@ fn contains_assignment(content: &str, attribute: &str) -> bool {
     })
 }
 
-fn parse_system_package_names(content: &str) -> Vec<String> {
+pub(crate) fn parse_system_package_names(content: &str) -> Vec<String> {
     let Some(start) = find_system_packages_list(content) else {
         return Vec::new();
     };

@@ -1,3 +1,4 @@
+import { activePackageLabel } from "@/lib/package-state";
 import { Badge } from "@/components/ui/badge";
 import InstallButton from "@/components/InstallButton";
 import AppIcon from "@/components/AppIcon";
@@ -10,6 +11,7 @@ type AppCardProps = {
   category: string;
   tags: string[];
   installed: boolean;
+  configured?: boolean | null;
   statusKnown: boolean;
   statusLoading: boolean;
   icon?: string;
@@ -25,6 +27,7 @@ function AppCard({
   category,
   tags,
   installed,
+  configured,
   statusKnown,
   statusLoading,
   icon,
@@ -59,13 +62,18 @@ function AppCard({
           <div className="flex items-start gap-2">
             <h3 className="line-clamp-1 text-xl font-semibold leading-7 tracking-tight">
               {name}
+              {id !== name && (
+                <span className="ml-2 text-sm font-normal text-muted-foreground">
+                  {id}
+                </span>
+              )}
             </h3>
             {installed && (
               <Badge
                 variant="secondary"
                 className="shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium"
               >
-                インストール済み
+                {activePackageLabel(configured)}
               </Badge>
             )}
           </div>
@@ -79,6 +87,7 @@ function AppCard({
             packageId={id}
             appName={name}
             installed={installed}
+            configured={configured}
             statusKnown={statusKnown}
             statusLoading={statusLoading}
             className="ml-auto h-9 w-36 rounded-full px-3 text-sm whitespace-nowrap"

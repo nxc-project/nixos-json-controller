@@ -76,7 +76,7 @@ pub fn package_states(packages: &[String]) -> Result<Vec<PackageState>, String> 
     );
 
     let stage_started = Instant::now();
-    let output_names = super::provenance::evaluate_package_output_names(
+    let output_names = super::provenance::evaluate_package_paths(
         context.flake_root(),
         context.configuration_name(),
         packages,
@@ -86,7 +86,16 @@ pub fn package_states(packages: &[String]) -> Result<Vec<PackageState>, String> 
         stage_started.elapsed(),
     );
 
-    let states = package_states_from_output_names(packages, output_names, &provenance, &system)?;
+    // Nix serializes aliases to the same store path. Only claim a direct
+    // declaration when its attribute also appears in a local defining file.
+    let declarations = provenance
+        .local_files(context.flake_root())
+        .into_iter()
+        .filter_map(|path| std::fs::read_to_string(path).ok())
+        .flat_map(|source| super::config::parse_system_package_names(&source))
+        .collect();
+    let states =
+        package_states_from_paths(packages, output_names, &declarations, &provenance, &system)?;
     log_perf_duration("package_states.total", total_started.elapsed());
     Ok(states)
 }
@@ -98,9 +107,10 @@ pub fn package_state(package: &str) -> Result<PackageState, String> {
         .ok_or_else(|| "package state was not returned".to_string())
 }
 
-fn package_states_from_output_names(
+fn package_states_from_paths(
     packages: &[String],
-    output_names: Vec<Option<Vec<String>>>,
+    output_names: Vec<Option<super::provenance::PackageOutputs>>,
+    declarations: &std::collections::BTreeSet<String>,
     provenance: &super::provenance::EvaluatedProvenance,
     system: &PackageSystemSnapshot,
 ) -> Result<Vec<PackageState>, String> {
@@ -118,8 +128,17 @@ fn package_states_from_output_names(
         .map(|(package, output_names)| match output_names {
             Some(output_names) => PackageState {
                 name: package.clone(),
-                configured: Some(provenance.contains_output_names(&output_names)),
-                active: Some(system.has_any_package_output(&output_names)),
+                configured: Some(
+                    declarations.contains(package.strip_prefix("pkgs.").unwrap_or(package))
+                        && provenance.definitions.iter().any(|definition| {
+                            definition.value.as_array().is_some_and(|values| {
+                                values
+                                    .iter()
+                                    .any(|value| value.as_str() == Some(&output_names.declared))
+                            })
+                        }),
+                ),
+                active: Some(system.has_any_package_output(&output_names.linked)),
             },
             None => PackageState {
                 name: package.clone(),
@@ -214,14 +233,75 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
+    fn identical_names_are_not_identical_outputs_and_aliases_are_not_declarations() {
+        use super::super::provenance::{EvaluatedProvenance, OptionDefinition, PackageOutputs};
+        let path = "/nix/store/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-tool-1";
+        let other = "/nix/store/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb-tool-1";
+        let system = PackageSystemSnapshot {
+            packages: BTreeSet::from([path.into()]),
+        };
+        let provenance = EvaluatedProvenance {
+            definitions: vec![OptionDefinition {
+                file: "packages.nix".into(),
+                value: serde_json::json!([path]),
+            }],
+            ..Default::default()
+        };
+        let declared = BTreeSet::from(["tool".into()]);
+        let resolve = |p: &str| {
+            Some(PackageOutputs {
+                declared: p.into(),
+                linked: vec![p.into()],
+            })
+        };
+        let batch = package_states_from_paths(
+            &["tool".into(), "set.alias".into(), "other".into()],
+            vec![resolve(path), resolve(path), resolve(other)],
+            &declared,
+            &provenance,
+            &system,
+        )
+        .unwrap();
+        assert_eq!(
+            batch
+                .iter()
+                .map(|s| (s.configured, s.active))
+                .collect::<Vec<_>>(),
+            [
+                (Some(true), Some(true)),
+                (Some(false), Some(true)),
+                (Some(false), Some(false))
+            ]
+        );
+        assert_eq!(
+            batch[1],
+            package_states_from_paths(
+                &["set.alias".into()],
+                vec![resolve(path)],
+                &declared,
+                &provenance,
+                &system
+            )
+            .unwrap()[0]
+        );
+    }
+
+    #[test]
     fn unresolved_package_does_not_hide_other_batch_states() {
         let system = PackageSystemSnapshot {
             packages: BTreeSet::from(["valid-1.0".to_string()]),
         };
         let provenance = super::super::provenance::EvaluatedProvenance::default();
-        let states = package_states_from_output_names(
+        let states = package_states_from_paths(
             &["valid".to_string(), "missing".to_string()],
-            vec![Some(vec!["valid-1.0".to_string()]), None],
+            vec![
+                Some(super::super::provenance::PackageOutputs {
+                    declared: "valid-1.0".into(),
+                    linked: vec!["valid-1.0".to_string()],
+                }),
+                None,
+            ],
+            &BTreeSet::new(),
             &provenance,
             &system,
         )

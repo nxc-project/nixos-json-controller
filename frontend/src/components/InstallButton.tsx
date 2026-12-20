@@ -1,3 +1,4 @@
+import { activePackageLabel } from "@/lib/package-state";
 import { useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,7 @@ type InstallButtonProps = {
   packageId: string;
   appName: string;
   installed: boolean;
+  configured?: boolean | null;
   statusKnown?: boolean;
   statusLoading?: boolean;
   statusError?: string | null;
@@ -22,6 +24,7 @@ function InstallButtonInstance({
   packageId,
   appName,
   installed,
+  configured,
   statusKnown = true,
   statusLoading = false,
   statusError = null,
@@ -86,6 +89,7 @@ function InstallButtonInstance({
       const result = await invoke<{
         package: string;
         installed: boolean;
+        configured?: boolean | null;
         active_state_verified: boolean;
       }>("install_app", {
         package: packageId,
@@ -193,7 +197,8 @@ function InstallButtonInstance({
   };
 
   const renderInstallButtonContent = () => {
-    if (effectiveInstalled) return "インストール済み";
+    if (effectiveInstalled)
+      return activePackageLabel(installSucceeded ? null : configured);
     if (verificationPending) return "処理完了";
 
     switch (installPhase) {

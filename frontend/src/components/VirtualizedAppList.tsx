@@ -144,6 +144,7 @@ export default function VirtualizedAppList({
             description={app.description}
             category={app.category}
             tags={app.tags}
+            configured={state?.configured}
             installed={active}
             statusKnown={statusKnown}
             statusLoading={loading && state === undefined}

@@ -170,12 +170,50 @@ pub fn search(query: &str) -> Result<Vec<CatalogPackage>, String> {
     Ok(search_page(query, 0, MAX_RESULTS)?.results)
 }
 
+fn search_terms(input: &str) -> (&str, bool) {
+    let input = input.trim();
+    match input.strip_suffix("-a") {
+        Some(prefix) if prefix.is_empty() || prefix.ends_with(char::is_whitespace) => {
+            (prefix.trim_end(), true)
+        }
+        _ => (input, false),
+    }
+}
+
+/// Apply only to ranked searches, never to the index or exact ID lookups.
+/// Collapse variants only when a top-level attribute matching the pname
+/// exists with the same description. Explicit ID searches always win.
+fn prioritize_primary(ranked: &mut RankedCatalogResults, query: &str, all: bool) {
+    if !all {
+        let canonical: HashMap<_, _> = ranked
+            .iter()
+            .filter(|(_, p)| p.id == p.name)
+            .map(|(_, p)| (p.name.clone(), p.description.clone()))
+            .collect();
+        ranked.retain(|(_, p)| {
+            p.id == p.name
+                || p.id.eq_ignore_ascii_case(query)
+                || canonical.get(&p.name) != Some(&p.description)
+        });
+    }
+    // Stable ordering preserves relevance within each group.
+    ranked.sort_by_key(|(_, p)| {
+        if p.id.eq_ignore_ascii_case(query) {
+            0
+        } else if !all && (p.id.ends_with("-unwrapped") || p.id.contains('.')) {
+            2
+        } else {
+            1
+        }
+    });
+}
+
 /// Search a ranked result set by offset while reusing a bounded, process-local cache.
 ///
 /// Nix search and ranking happen only on a cache miss. Icon candidates are resolved
 /// only for the selected page to keep each scroll-triggered request lightweight.
 pub fn search_page(query: &str, offset: usize, limit: usize) -> Result<CatalogSearchPage, String> {
-    let query = query.trim();
+    let (query, all) = search_terms(query);
     if query.is_empty() {
         return Ok(CatalogSearchPage {
             results: Vec::new(),
@@ -187,8 +225,12 @@ pub fn search_page(query: &str, offset: usize, limit: usize) -> Result<CatalogSe
 
     let active_index = catalog_index_for_lookup();
     let cache_key = match &active_index {
-        Some(index) => format!("catalog:{}:{}", index.source.nar_hash, query.to_lowercase()),
-        None => format!("nix:{}", query.to_lowercase()),
+        Some(index) => format!(
+            "catalog:{all}:{}:{}",
+            index.source.nar_hash,
+            query.to_lowercase()
+        ),
+        None => format!("nix:{all}:{}", query.to_lowercase()),
     };
     let cached = search_cache()
         .lock()
@@ -204,6 +246,7 @@ pub fn search_page(query: &str, offset: usize, limit: usize) -> Result<CatalogSe
             let output = run_nix_search(query)?;
             parse_unlimited_results(&output, query)?
         };
+        prioritize_primary(&mut ranked, query, all);
         // Keep the existing result bound for broad searches while indexing the full source.
         let truncated = ranked.len() > MAX_CACHED_RESULTS;
         ranked.truncate(MAX_CACHED_RESULTS);
@@ -252,15 +295,15 @@ fn filter_installable_results(results: RankedCatalogResults) -> RankedCatalogRes
         .iter()
         .map(|(_, package)| package.id.clone())
         .collect::<Vec<_>>();
-    match provenance::evaluate_package_output_names(&flake_root, &configuration_name, &ids) {
-        Ok(output_names) if output_names.len() == results.len() => {
-            retain_resolved_packages(results, output_names)
+    match provenance::evaluate_availability(&flake_root, &configuration_name, &ids) {
+        Ok(availability) if availability.len() == results.len() => {
+            retain_available_packages(results, availability)
         }
-        Ok(output_names) => {
+        Ok(availability) => {
             eprintln!(
                 "[nxc-catalog] installability filter skipped: expected {} entries, got {}",
                 results.len(),
-                output_names.len()
+                availability.len()
             );
             results
         }
@@ -273,15 +316,15 @@ fn filter_installable_results(results: RankedCatalogResults) -> RankedCatalogRes
     }
 }
 
-/// Keep only attributes that resolve to at least one selected NixOS package output.
-fn retain_resolved_packages(
+/// Only a definite rejection hides a package. Evaluation errors remain visible.
+fn retain_available_packages(
     results: RankedCatalogResults,
-    output_names: Vec<Option<Vec<String>>>,
+    availability: Vec<Option<bool>>,
 ) -> RankedCatalogResults {
     results
         .into_iter()
-        .zip(output_names)
-        .filter_map(|(result, outputs)| outputs.filter(|names| !names.is_empty()).map(|_| result))
+        .zip(availability)
+        .filter_map(|(result, available)| (available != Some(false)).then_some(result))
         .collect()
 }
 
@@ -1641,6 +1684,7 @@ mod tests {
             let output = run_nix_search(query).expect("legacy nix search succeeds");
             let mut ranked =
                 parse_unlimited_results(&output, query).expect("legacy search JSON parses");
+            prioritize_primary(&mut ranked, query, false);
             let matched_count = ranked.len();
             let truncated = matched_count > MAX_CACHED_RESULTS;
             ranked.truncate(MAX_CACHED_RESULTS);
@@ -1822,6 +1866,48 @@ mod tests {
     }
 
     #[test]
+    fn all_modifier_requires_an_independent_final_token() {
+        assert_eq!(search_terms(" tool  kit\t-a  "), ("tool  kit", true));
+        assert_eq!(search_terms("-a"), ("", true));
+        for literal in ["tool-a", "tool -a extra", "tool -A", "tool -alpha"] {
+            assert_eq!(search_terms(literal), (literal, false));
+        }
+    }
+
+    #[test]
+    fn primary_and_all_modes_preserve_exact_targets_and_constraints() {
+        let output = nix_search_output(&[
+            ("tool-esr", "tool"),
+            ("tool", "tool"),
+            ("set.alias", "tool"),
+            ("tool-unwrapped", "tool-unwrapped"),
+            ("tool-kit", "tool-kit"),
+        ]);
+        let mut ranked = parse_unlimited_results(&output, "tool").unwrap();
+        let mut all = ranked.clone();
+        prioritize_primary(&mut ranked, "tool", false);
+        assert_eq!(
+            ranked
+                .iter()
+                .map(|(_, p)| p.id.as_str())
+                .collect::<Vec<_>>(),
+            ["tool", "tool-kit", "tool-unwrapped"]
+        );
+        prioritize_primary(&mut all, "tool", true);
+        assert_eq!(all.len(), 5);
+        assert_eq!(all[0].1.id, "tool");
+        let flags = all.iter().map(|(_, p)| Some(p.id != "tool-esr")).collect();
+        assert_eq!(retain_available_packages(all, flags).len(), 4);
+        let mut explicit = parse_unlimited_results(&output, "set.alias").unwrap();
+        prioritize_primary(&mut explicit, "set.alias", false);
+        assert_eq!(explicit[0].1.id, "set.alias");
+        assert_eq!(
+            parse_find_result(&output, "tool-esr").unwrap().unwrap().id,
+            "tool-esr"
+        );
+    }
+
+    #[test]
     fn ranks_exact_name_above_description_match() {
         let exact = relevance_score("rust", "rust", "rust", "Programming language");
         let description = relevance_score("rust", "foo", "foo", "Rust development tool");
@@ -1830,7 +1916,7 @@ mod tests {
     }
 
     #[test]
-    fn installability_filter_keeps_only_packages_resolved_by_selected_configuration() {
+    fn installability_filter_hides_rejections_but_preserves_unknowns() {
         let package = |id: &str| CatalogPackage {
             id: id.to_string(),
             name: id.to_string(),
@@ -1848,12 +1934,10 @@ mod tests {
             (80, package("chromium")),
         ];
 
-        let filtered = retain_resolved_packages(
-            results,
-            vec![Some(vec!["firefox-1".to_string()]), None, Some(vec![])],
-        );
+        let filtered = retain_available_packages(results, vec![Some(true), Some(false), None]);
 
-        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered.len(), 2);
+        assert_eq!(filtered[1].1.id, "chromium");
         assert_eq!(filtered[0].0, 100);
         assert_eq!(filtered[0].1.id, "firefox");
     }
