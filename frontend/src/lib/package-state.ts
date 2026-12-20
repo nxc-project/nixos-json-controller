@@ -128,3 +128,8 @@ export async function fetchPackageStateBatches<T>(
 
   return { results, failures };
 }
+
+/** A shared store output does not identify the attribute used to install it. */
+export function activePackageLabel(configured?: boolean | null): string {
+  return configured === false ? "システム参照中" : "インストール済み";
+}

@@ -190,6 +190,71 @@ pub fn evaluate_package_output_names(
     configuration_name: &str,
     packages: &[String],
 ) -> Result<Vec<Option<Vec<String>>>, String> {
+    let names: Vec<Option<Vec<String>>> = evaluate_batch(
+        flake_root,
+        configuration_name,
+        packages,
+        package_output_names_apply_expression,
+    )?;
+    Ok(names
+        .into_iter()
+        .map(|outputs| {
+            outputs.map(|names| {
+                names
+                    .into_iter()
+                    .filter(|name| !name.is_empty() && !name.contains('/'))
+                    .collect()
+            })
+        })
+        .collect())
+}
+
+#[derive(Debug, Deserialize)]
+pub(crate) struct PackageOutputs {
+    pub declared: String,
+    pub linked: Vec<String>,
+}
+
+pub(crate) fn evaluate_package_paths(
+    root: &Path,
+    configuration: &str,
+    packages: &[String],
+) -> Result<Vec<Option<PackageOutputs>>, String> {
+    let entries: Vec<Option<PackageOutputs>> =
+        evaluate_batch(root, configuration, packages, paths_expression)?;
+    Ok(entries
+        .into_iter()
+        .map(|entry| {
+            entry.filter(|outputs| {
+                !outputs.linked.is_empty()
+                    && outputs
+                        .linked
+                        .iter()
+                        .chain([&outputs.declared])
+                        .all(|path| {
+                            path.strip_prefix("/nix/store/")
+                                .and_then(|base| base.split_once('-'))
+                                .is_some_and(|(hash, name)| {
+                                    is_valid_store_path_hash(hash)
+                                        && !name.is_empty()
+                                        && !name.contains('/')
+                                })
+                        })
+            })
+        })
+        .collect())
+}
+
+fn paths_expression(paths: &str) -> String {
+    format!("({}) [{paths}]", include_str!("package-outputs.nix"))
+}
+
+fn evaluate_batch<T: serde::de::DeserializeOwned>(
+    flake_root: &Path,
+    configuration_name: &str,
+    packages: &[String],
+    apply: fn(&str) -> String,
+) -> Result<Vec<T>, String> {
     if packages.is_empty() {
         return Ok(Vec::new());
     }
@@ -216,7 +281,7 @@ pub fn evaluate_package_output_names(
         .collect::<Vec<_>>()
         .join(" ");
 
-    let apply_expression = package_output_names_apply_expression(&paths_expression);
+    let apply_expression = apply(&paths_expression);
     let expression = format!(".#nixosConfigurations.{}", configuration_name);
 
     let output = Command::new("nix")
@@ -236,10 +301,9 @@ pub fn evaluate_package_output_names(
         ));
     }
 
-    let names: Vec<Option<Vec<String>>> =
-        serde_json::from_slice(&output.stdout).map_err(|error| {
-            format!("failed to parse package output names returned by nix: {error}")
-        })?;
+    let names: Vec<T> = serde_json::from_slice(&output.stdout).map_err(|error| {
+        format!("failed to parse package output names returned by nix: {error}")
+    })?;
 
     if names.len() != packages.len() {
         return Err(format!(
@@ -249,17 +313,7 @@ pub fn evaluate_package_output_names(
         ));
     }
 
-    Ok(names
-        .into_iter()
-        .map(|outputs| {
-            outputs.map(|names| {
-                names
-                    .into_iter()
-                    .filter(|name| !name.is_empty() && !name.contains('/'))
-                    .collect()
-            })
-        })
-        .collect())
+    Ok(names)
 }
 
 /// Build the Nix expression shared by single and batch package output resolution.
@@ -472,6 +526,40 @@ fn string_matches_package(value: &str, package: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolves_selected_paths_and_isolates_failed_attributes() {
+        if Command::new("nix").arg("--version").output().is_err() {
+            return;
+        }
+        let apply = paths_expression(r#"["set" "tool"] ["bad"] ["explicit"] ["missing"]"#);
+        let mock = r#"let tool = {
+            outPath = "out";
+            bin.outPath = "bin";
+            dev.outPath = "dev";
+            meta.outputsToInstall = [ "bin" ];
+        }; in {
+            pkgs.set.tool = tool;
+            pkgs.explicit = tool // { outputSpecified = true; };
+            pkgs.bad.outPath = throw "failed";
+            config.environment.extraOutputsToInstall = [ "dev" "missing" ];
+        }"#;
+        let result = Command::new("nix")
+            .args(["eval", "--json", "--apply", &apply, "--expr", mock])
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(
+            serde_json::from_slice::<Value>(&result.stdout).unwrap(),
+            serde_json::json!([
+                {"declared":"out","linked":["bin","dev"]},null,{"declared":"out","linked":["out","dev"]},null
+            ])
+        );
+    }
 
     #[test]
     fn batch_output_lookup_skips_missing_attributes_and_includes_selected_outputs() {

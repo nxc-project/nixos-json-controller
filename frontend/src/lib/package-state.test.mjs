@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  activePackageLabel,
   chunkPackageNames,
   fetchPackageStateBatches,
   PackageStateRevision,
@@ -163,4 +164,10 @@ test("keeps successful package states when a batch fails after its retry", async
     [packageNames.slice(100, 200)],
   );
   assert.match(String(result.failures[0].error), /persistent IPC failure/);
+});
+
+test("shared outputs are distinct from directly configured packages", () => {
+  assert.equal(activePackageLabel(false), "システム参照中");
+  assert.equal(activePackageLabel(true), "インストール済み");
+  assert.equal(activePackageLabel(null), "インストール済み");
 });

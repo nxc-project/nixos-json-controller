@@ -869,6 +869,9 @@ function Discover() {
                         app={featuredRecommendation}
                         recommendation={featuredRecommendation.recommendation}
                         rank={1}
+                        configured={
+                          states[featuredRecommendation.id]?.configured
+                        }
                         featured
                         installed={
                           states[featuredRecommendation.id]?.active === true
@@ -947,6 +950,7 @@ function Discover() {
                                           ? 2
                                           : 1)
                                       }
+                                      configured={states[app.id]?.configured}
                                       featured={false}
                                       installed={
                                         states[app.id]?.active === true

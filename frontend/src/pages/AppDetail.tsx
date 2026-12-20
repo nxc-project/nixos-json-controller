@@ -189,6 +189,7 @@ function AppDetail() {
                       <InstallButton
                         packageId={id}
                         appName={app.name}
+                        configured={appState?.configured}
                         installed={installed}
                         statusKnown={statusKnown}
                         statusLoading={statusLoading}
