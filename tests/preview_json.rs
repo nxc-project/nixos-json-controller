@@ -51,7 +51,8 @@ echo "$definitions""#,
     for enabled in [false, true] {
         let definitions = json!([{"file":"/fixture/configuration.nix","value":enabled}]);
         fs::write(root.join("definitions.json"), definitions.to_string()).unwrap();
-        let output = Command::new("bwrap")
+        let mut command = Command::new("bwrap");
+        command
             .args([
                 "--ro-bind-try",
                 "/nix/store",
@@ -89,9 +90,8 @@ echo "$definitions""#,
                 "--",
                 "/nxc",
             ])
-            .args(["--json", "e", "ssh", "--dry-run"])
-            .output()
-            .unwrap();
+            .args(["--json", "e", "ssh", "--dry-run"]);
+        let output = command.output().unwrap();
         assert!(
             output.status.success(),
             "{}",
@@ -105,6 +105,23 @@ echo "$definitions""#,
                 "rebuild_required":!enabled,
                 "affected_files":["/fixture/configuration.nix"]
             })
+        );
+        assert!(output.stdout.ends_with(b"\n"));
+
+        let failed = command
+            .stdout(
+                fs::OpenOptions::new()
+                    .write(true)
+                    .open("/dev/full")
+                    .unwrap(),
+            )
+            .output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&failed.stderr);
+        assert_eq!(failed.status.code(), Some(1), "{error}");
+        assert!(
+            error.contains("error: ") && error.contains("os error 28"),
+            "{error}"
         );
         assert_eq!(fs::read_to_string(&module).unwrap(), original);
     }

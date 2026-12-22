@@ -32,6 +32,8 @@ struct CliArgs {
     dry_run: bool,
 
     /// Print the dry-run plan as JSON.
+    /// The affected_files list covers planned files only. Applying the change may
+    /// also update an import in a configuration file selected at apply time.
     #[arg(long, requires = "dry_run")]
     json: bool,
 

@@ -69,6 +69,6 @@ pub(super) fn print_plan_json(
         affected_files: &details.affected_files,
     };
     let json = serde_json::to_string(&preview).map_err(|e| e.to_string())?;
-    println!("{json}");
-    Ok(())
+    use std::io::Write;
+    writeln!(std::io::stdout(), "{json}").map_err(|e| e.to_string())
 }
