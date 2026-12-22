@@ -49,3 +49,26 @@ pub(super) fn selection_method_name(
         SelectionMethod::UserSelection => "user selection",
     }
 }
+
+pub(super) fn print_plan_json(
+    plan: &nixos_json_controller::planner::ExecutionPlan,
+) -> Result<(), String> {
+    #[derive(serde::Serialize)]
+    struct Preview<'a> {
+        target: &'a str,
+        change_required: bool,
+        rebuild_required: bool,
+        affected_files: &'a [std::path::PathBuf],
+    }
+
+    let details = plan.details.as_ref().ok_or("missing plan details")?;
+    let preview = Preview {
+        target: &plan.target.name,
+        change_required: details.change_required,
+        rebuild_required: details.rebuild_required,
+        affected_files: &details.affected_files,
+    };
+    let json = serde_json::to_string(&preview).map_err(|e| e.to_string())?;
+    println!("{json}");
+    Ok(())
+}
