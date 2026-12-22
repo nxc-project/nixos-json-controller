@@ -31,6 +31,12 @@ struct CliArgs {
     #[arg(long)]
     dry_run: bool,
 
+    /// Print the dry-run plan as JSON.
+    /// The affected_files list covers planned files only. Applying the change may
+    /// also update an import in a configuration file selected at apply time.
+    #[arg(long, requires = "dry_run")]
+    json: bool,
+
     /// NXC command and its arguments.
     #[arg(value_name = "COMMAND", num_args = 0..)]
     command: Vec<String>,
@@ -72,6 +78,9 @@ pub fn run() -> Result<(), String> {
 
     let command = change_command(&args.command)?;
     let plan = NxcCore::prepare(command, args.dry_run)?;
+    if args.json {
+        return output::print_plan_json(&plan);
+    }
     print_plan(&plan);
     NxcCore::execute(plan).map_err(|e| e.to_string())?;
 
