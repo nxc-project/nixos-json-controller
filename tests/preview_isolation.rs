@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use nixos_json_controller::nixos::{config::ConfigState, discovery::DiscoveryMetadata};
-use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
+use std::{env, fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
 
 struct Fixture(PathBuf);
 
@@ -61,6 +61,10 @@ fn removal_preview_isolates_attributes_with_the_same_leaf() {
     let nix = r#"case "$4" in
     --apply) echo '[["tool-1"]]' ;;
     *.environment.systemPackages.definitionsWithLocations)
+        case "$SCENARIO" in
+            error) echo "fixture evaluation error" >&2; exit 1 ;;
+            invalid) echo "not json"; exit 0 ;;
+        esac
         echo '[{"file":"a.nix","value":["/nix/store/00000000000000000000000000000000-tool-1"]},
                {"file":"b.nix","value":["/nix/store/00000000000000000000000000000000-tool-1"]}]' ;;
     *) exit 1 ;;
@@ -77,9 +81,29 @@ esac"#;
         fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
     }
 
-    for (target, expected) in [("alpha.tool", "a.nix"), ("beta.tool", "b.nix")] {
+    let bwrap = env::split_paths(&env::var_os("PATH").expect("PATH is required"))
+        .map(|dir| dir.join("bwrap"))
+        .find(|p| {
+            p.is_file()
+                && p.metadata()
+                    .is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+        })
+        .expect("install bubblewrap on PATH")
+        .canonicalize()
+        .unwrap();
+
+    for (target, scenario, expected) in [
+        ("alpha.tool", "ok", "a.nix"),
+        ("beta.tool", "ok", "b.nix"),
+        ("alpha.tool", "error", "fixture evaluation error"),
+        (
+            "alpha.tool",
+            "invalid",
+            "failed to parse definitionsWithLocations",
+        ),
+    ] {
         // SystemState scans /run/current-system directly, even with mocked commands.
-        let output = Command::new("bwrap")
+        let output = Command::new(&bwrap)
             .env_clear()
             .args([
                 "--ro-bind-try",
@@ -109,6 +133,9 @@ esac"#;
                 "--chdir",
                 "/fixture",
                 "--setenv",
+                "SCENARIO",
+                scenario,
+                "--setenv",
                 "PATH",
                 "/fixture",
                 "--setenv",
@@ -122,6 +149,22 @@ esac"#;
             ])
             .output()
             .expect("isolated preview requires bubblewrap (bwrap)");
+        assert!(!root.join("unexpected").exists());
+        for (file, content) in ORIGINALS {
+            assert_eq!(
+                fs::read(root.join(file)).unwrap(),
+                content.as_bytes(),
+                "{file}"
+            );
+        }
+        if scenario != "ok" {
+            assert!(!output.status.success(), "{output:?}");
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains(expected),
+                "{output:?}"
+            );
+            continue;
+        }
         assert!(output.status.success(), "{output:?}");
         let stdout = String::from_utf8(output.stdout).unwrap();
         for line in [
@@ -141,13 +184,5 @@ esac"#;
             stdout.contains("Dry run: no configuration changes"),
             "{stdout}"
         );
-        assert!(!root.join("unexpected").exists());
-        for (file, content) in ORIGINALS {
-            assert_eq!(
-                fs::read(root.join(file)).unwrap(),
-                content.as_bytes(),
-                "{file}"
-            );
-        }
     }
 }
